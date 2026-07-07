@@ -228,6 +228,33 @@ def train_status(job_id: str):
     return JobStatus(job_id=job_id, **job)
 
 
+@app.get("/train/{job_id}/download")
+def train_download(job_id: str):
+    """Zips the trained DreamBooth checkpoint for this job and returns it as a downloadable file.
+    Reuses an existing zip if one was already created for this job, rather than re-zipping
+    on every request."""
+    job = _jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    if job["status"] != "done":
+        raise HTTPException(status_code=400, detail="Training not yet complete for this job")
+
+    output_dir = job.get("output_dir")
+    if not output_dir or not os.path.exists(output_dir):
+        raise HTTPException(status_code=404, detail="Trained model checkpoint not found on disk")
+
+    zip_path = f"{output_dir}.zip"
+    if not os.path.exists(zip_path):
+        # shutil.make_archive(base_name, 'zip', root_dir) produces base_name + '.zip',
+        # which matches zip_path exactly since base_name == output_dir here.
+        shutil.make_archive(output_dir, "zip", output_dir)
+
+    student_id = os.path.basename(output_dir).replace("_dreambooth", "")
+    filename = f"{student_id}_model.zip"
+    return FileResponse(zip_path, filename=filename, media_type="application/zip")
+
+
 class GenerateRequest(BaseModel):
     student_id: str
     num_images: int = 20
